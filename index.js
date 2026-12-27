@@ -21,6 +21,7 @@ const WEBHOOK_URL = (process.env.WEBHOOK_URL || '').trim();
 const GROUP_ID = (process.env.GROUP_ID || '530551373').trim();
 const POLL_SECONDS = Math.max(15, Number(process.env.POLL_SECONDS) || 300);
 const ENV_MESSAGE_ID = (process.env.MESSAGE_ID || '').trim();
+const ENV_CREDIT_MESSAGE_ID = (process.env.CREDIT_MESSAGE_ID || '').trim();
 const ONCE = process.argv.includes('--once');
 // In loop mode, stop cleanly after this many minutes (0 = run forever).
 // Used by GitHub Actions to run a long job on an hourly schedule.
@@ -40,6 +41,7 @@ function parseWebhook(url) {
 const WEBHOOK = parseWebhook(WEBHOOK_URL);
 
 const VACANT = '[ VACANT ]';
+const CREDIT_TEXT = 'Made by giovaAklones';
 const EMBED_COLOR = 0x1797ca;
 const PROFILE_URL = (userId) => `https://www.roblox.com/users/${userId}/profile`;
 
@@ -171,30 +173,35 @@ async function fixedLink(person, membersByRole) {
 async function buildEmbeds(roles, membersByRole) {
   const byRank = new Map(visibleRoles(roles).map((role) => [role.rank, role]));
 
-  const lines = [
-    '*"Veritatem cognoscere."*',
-    '',
-    "The Army's diplomatic arm. DoS handles foreign affairs and alliances, coordinates allied events and protects the Army's public image.",
-    '',
+  const fields = [
+    {
+      name: OVERSEER.label,
+      value: `→ ${await fixedLink(OVERSEER, membersByRole)}`,
+      inline: false,
+    },
   ];
 
-  lines.push(`**${OVERSEER.label}** → ${await fixedLink(OVERSEER, membersByRole)}`);
-  lines.push('');
-
-  lines.push('**Department Leadership**');
   for (const position of DEPARTMENT_POSITIONS) {
     const role = byRank.get(position.rank);
-    if (role) {
-      lines.push(`${role.name} → ${memberLinks(role, membersByRole).join(', ')}`);
-    } else {
-      lines.push(`${position.label} → ${VACANT}`);
-    }
+    const links = role ? memberLinks(role, membersByRole) : [VACANT];
+    fields.push({
+      name: role ? role.name : position.label,
+      value: links.map((link) => `→ ${link}`).join('\n'),
+      inline: true,
+    });
   }
 
   const embed = {
-    title: 'Department of State chain of command',
-    description: clampDescription(lines.join('\n')),
+    title: 'Department of State — Chain of Command',
+    description: clampDescription(
+      [
+        '*"Veritatem cognoscere."*',
+        '',
+        "The Army's diplomatic arm. DoS handles foreign affairs and alliances, coordinates allied events and protects the Army's public image.",
+      ].join('\n'),
+    ),
     color: EMBED_COLOR,
+    fields,
     footer: { text: FOOTER },
   };
   if (EMBLEM) embed.thumbnail = { url: `attachment://${EMBLEM.name}` };
@@ -245,6 +252,9 @@ function loadState() {
   if (!state.messages || typeof state.messages !== 'object') state.messages = {};
   if (!state.messages.dos?.messageId && ENV_MESSAGE_ID) {
     state.messages.dos = { messageId: ENV_MESSAGE_ID, hash: '' };
+  }
+  if (!state.messages.credit?.messageId && ENV_CREDIT_MESSAGE_ID) {
+    state.messages.credit = { messageId: ENV_CREDIT_MESSAGE_ID, hash: '' };
   }
   return state;
 }
@@ -304,6 +314,49 @@ async function syncMessage(key, embeds) {
   return { action, messageId: entry.messageId };
 }
 
+// Second message of the webhook: only the credit line, no embed.
+async function syncCredit() {
+  const payload = { content: CREDIT_TEXT, allowed_mentions: { parse: [] } };
+  const hash = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+
+  if (!state.messages.credit) state.messages.credit = {};
+  const entry = state.messages.credit;
+
+  if (entry.messageId && entry.hash === hash) {
+    try {
+      await discordRequest('GET', `${WEBHOOK.base}/messages/${entry.messageId}`);
+      return { action: 'unchanged', messageId: entry.messageId };
+    } catch (err) {
+      if (err.status !== 404) throw err;
+      entry.messageId = null;
+    }
+  }
+
+  let action = 'updated';
+  if (entry.messageId) {
+    try {
+      await discordRequest('PATCH', `${WEBHOOK.base}/messages/${entry.messageId}`, payload);
+    } catch (err) {
+      if (err.status === 404) {
+        entry.messageId = null;
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  if (!entry.messageId) {
+    const message = await discordRequest('POST', `${WEBHOOK.base}?wait=true`, payload);
+    if (!message?.id) throw new Error('Discord did not return the message id');
+    entry.messageId = message.id;
+    action = 'created';
+  }
+
+  entry.hash = hash;
+  saveState();
+  return { action, messageId: entry.messageId };
+}
+
 const stamp = () => new Date().toISOString();
 
 async function tick() {
@@ -312,6 +365,12 @@ async function tick() {
     const embeds = await buildEmbeds(roles, membersByRole);
     const dos = await syncMessage('dos', embeds);
     console.log(`[${stamp()}] Department of State: ${dos.action} (id ${dos.messageId})`);
+    try {
+      const credit = await syncCredit();
+      console.log(`[${stamp()}] Credit: ${credit.action} (id ${credit.messageId})`);
+    } catch (err) {
+      console.error(`[${stamp()}] Credit error: ${err.message}`);
+    }
     return true;
   } catch (err) {
     console.error(`[${stamp()}] Error: ${err.message}`);

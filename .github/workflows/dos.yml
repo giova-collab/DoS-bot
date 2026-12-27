@@ -42,6 +42,7 @@ jobs:
           RUN_MINUTES: '55'
           WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
           MESSAGE_ID: ${{ vars.MESSAGE_ID }}
+          CREDIT_MESSAGE_ID: ${{ vars.CREDIT_MESSAGE_ID }}
           GROUP_ID: ${{ vars.GROUP_ID }}
           POLL_SECONDS: '300'
 
