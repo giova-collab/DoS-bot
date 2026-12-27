@@ -43,22 +43,15 @@ const VACANT = '[ VACANT ]';
 const EMBED_COLOR = 0x1797ca;
 const PROFILE_URL = (userId) => `https://www.roblox.com/users/${userId}/profile`;
 
-// Roles listed as their own block (bold heading, then the members below).
-// The label is the text shown on Discord; rank is the Roblox role rank.
-const ROLE_BLOCKS = [
-  { label: 'Ownership Team', rank: 18 },
-  { label: 'Ownership Secretary Committee', rank: 14 },
-  { label: 'Director of National Intelligence', rank: 16 },
-];
-
-// People with a fixed seat that is not a Roblox role in the group.
-const OVERSEER = { userId: '4592659712', label: 'Department of State Overseer', fallback: 'GiovaInvictus' };
-const COMMANDER_IN_CHIEF = { userId: '125747541', label: 'Commander in Chief', fallback: 'pro_star' };
+// Fixed seat that is not a Roblox role in the group.
+const OVERSEER = { userId: '11205264916', label: 'Department of State Overseer', fallback: 'GiovaAklones' };
 
 // Department Leadership positions, read from the Roblox roles by rank.
 const DEPARTMENT_POSITIONS = [
   { rank: 13, label: 'Director of Foreign Relations' },
   { rank: 12, label: 'Deputy Director of Foreign Relations' },
+  { rank: 10, label: 'Supervisor of Embassies' },
+  { rank: 9, label: 'Junior Supervisor of Embassies' },
 ];
 
 const REFRESH_LABEL =
@@ -185,22 +178,7 @@ async function buildEmbeds(roles, membersByRole) {
     '',
   ];
 
-  for (const block of ROLE_BLOCKS) {
-    lines.push(`**${block.label}**`);
-    const role = byRank.get(block.rank);
-    if (role) {
-      for (const link of memberLinks(role, membersByRole)) lines.push(`→ ${link}`);
-    } else {
-      lines.push(`→ ${VACANT}`);
-    }
-    lines.push('');
-  }
-
   lines.push(`**${OVERSEER.label}** → ${await fixedLink(OVERSEER, membersByRole)}`);
-  lines.push('');
-
-  lines.push('**Government Leadership**');
-  lines.push(`${COMMANDER_IN_CHIEF.label} → ${await fixedLink(COMMANDER_IN_CHIEF, membersByRole)}`);
   lines.push('');
 
   lines.push('**Department Leadership**');
