@@ -199,7 +199,7 @@ async function buildEmbeds(roles, membersByRole) {
     fields.push({
       name: role ? role.name : position.label,
       value: links.map((link) => `→ ${link}`).join('\n'),
-      inline: true,
+      inline: false,
     });
   }
 
