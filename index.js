@@ -1,6 +1,7 @@
 // Discord webhook bot for the Department of State (DoS) Roblox group.
-// Auto-updated message (every run): "Department of State chain of command"
-// card with the ownership, government and department leadership.
+// Auto-updated message (every run): "Department of State — Chain of Command"
+// card with the Overseer and the department leadership, plus a second embed
+// with the credit line "Made by giovaAklones".
 // Usage: node index.js        -> continuous loop
 //        node index.js --once -> one update, then exit
 
@@ -14,6 +15,8 @@ const ENV_FILE = path.join(ROOT, '.env');
 const STATE_FILE = path.join(ROOT, '.state.json');
 const EMBLEM_FILE = path.join(ROOT, 'assets', 'dos-emblem.png');
 const EMBLEM_NAME = 'dos-emblem.png';
+const BANNER_FILE = path.join(ROOT, 'assets', 'dos-banner.png');
+const BANNER_NAME = 'dos-banner.png';
 
 if (fs.existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
@@ -21,7 +24,6 @@ const WEBHOOK_URL = (process.env.WEBHOOK_URL || '').trim();
 const GROUP_ID = (process.env.GROUP_ID || '530551373').trim();
 const POLL_SECONDS = Math.max(15, Number(process.env.POLL_SECONDS) || 300);
 const ENV_MESSAGE_ID = (process.env.MESSAGE_ID || '').trim();
-const ENV_CREDIT_MESSAGE_ID = (process.env.CREDIT_MESSAGE_ID || '').trim();
 const ONCE = process.argv.includes('--once');
 // In loop mode, stop cleanly after this many minutes (0 = run forever).
 // Used by GitHub Actions to run a long job on an hourly schedule.
@@ -42,7 +44,8 @@ const WEBHOOK = parseWebhook(WEBHOOK_URL);
 
 const VACANT = '[ VACANT ]';
 const CREDIT_TEXT = 'Made by giovaAklones';
-const EMBED_COLOR = 0x1797ca;
+const EMBED_COLOR = 0x1b3f73;
+const CREDIT_COLOR = 0xc9a227;
 const PROFILE_URL = (userId) => `https://www.roblox.com/users/${userId}/profile`;
 
 // Fixed seat that is not a Roblox role in the group.
@@ -65,10 +68,19 @@ const REFRESH_LABEL =
 const FOOTER = `Auto-updated every ${REFRESH_LABEL}`;
 
 const EMBLEM = loadEmblem();
+const BANNER = loadBanner();
 
 function loadEmblem() {
   try {
     return { name: EMBLEM_NAME, type: 'image/png', data: fs.readFileSync(EMBLEM_FILE) };
+  } catch {
+    return null;
+  }
+}
+
+function loadBanner() {
+  try {
+    return { name: BANNER_NAME, type: 'image/png', data: fs.readFileSync(BANNER_FILE) };
   } catch {
     return null;
   }
@@ -191,21 +203,27 @@ async function buildEmbeds(roles, membersByRole) {
     });
   }
 
-  const embed = {
+  const main = {
     title: 'Department of State — Chain of Command',
     description: clampDescription(
       [
-        '*"Veritatem cognoscere."*',
-        '',
-        "The Army's diplomatic arm. DoS handles foreign affairs and alliances, coordinates allied events and protects the Army's public image.",
+        '> *"Veritatem cognoscere."*',
+        '> ',
+        "> The Army's diplomatic arm. DoS handles foreign affairs and alliances, coordinates allied events and protects the Army's public image.",
       ].join('\n'),
     ),
     color: EMBED_COLOR,
     fields,
     footer: { text: FOOTER },
   };
-  if (EMBLEM) embed.thumbnail = { url: `attachment://${EMBLEM.name}` };
-  return [embed];
+  if (EMBLEM) main.thumbnail = { url: `attachment://${EMBLEM.name}` };
+  if (BANNER) main.image = { url: `attachment://${BANNER.name}` };
+
+  const credit = {
+    description: CREDIT_TEXT,
+    color: CREDIT_COLOR,
+  };
+  return [main, credit];
 }
 
 async function discordRequest(method, url, payload, files) {
@@ -253,9 +271,6 @@ function loadState() {
   if (!state.messages.dos?.messageId && ENV_MESSAGE_ID) {
     state.messages.dos = { messageId: ENV_MESSAGE_ID, hash: '' };
   }
-  if (!state.messages.credit?.messageId && ENV_CREDIT_MESSAGE_ID) {
-    state.messages.credit = { messageId: ENV_CREDIT_MESSAGE_ID, hash: '' };
-  }
   return state;
 }
 
@@ -265,10 +280,11 @@ function saveState() {
   fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
 }
 
-async function syncMessage(key, embeds) {
+async function syncMessage(key, embeds, extraFiles = []) {
   const payload = { embeds, allowed_mentions: { parse: [] } };
   const files = [];
   if (EMBLEM) files.push(EMBLEM);
+  files.push(...extraFiles);
   if (files.length) {
     payload.attachments = files.map((file, index) => ({ id: index, filename: file.name }));
   }
@@ -314,63 +330,14 @@ async function syncMessage(key, embeds) {
   return { action, messageId: entry.messageId };
 }
 
-// Second message of the webhook: only the credit line, no embed.
-async function syncCredit() {
-  const payload = { content: CREDIT_TEXT, allowed_mentions: { parse: [] } };
-  const hash = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-
-  if (!state.messages.credit) state.messages.credit = {};
-  const entry = state.messages.credit;
-
-  if (entry.messageId && entry.hash === hash) {
-    try {
-      await discordRequest('GET', `${WEBHOOK.base}/messages/${entry.messageId}`);
-      return { action: 'unchanged', messageId: entry.messageId };
-    } catch (err) {
-      if (err.status !== 404) throw err;
-      entry.messageId = null;
-    }
-  }
-
-  let action = 'updated';
-  if (entry.messageId) {
-    try {
-      await discordRequest('PATCH', `${WEBHOOK.base}/messages/${entry.messageId}`, payload);
-    } catch (err) {
-      if (err.status === 404) {
-        entry.messageId = null;
-      } else {
-        throw err;
-      }
-    }
-  }
-
-  if (!entry.messageId) {
-    const message = await discordRequest('POST', `${WEBHOOK.base}?wait=true`, payload);
-    if (!message?.id) throw new Error('Discord did not return the message id');
-    entry.messageId = message.id;
-    action = 'created';
-  }
-
-  entry.hash = hash;
-  saveState();
-  return { action, messageId: entry.messageId };
-}
-
 const stamp = () => new Date().toISOString();
 
 async function tick() {
   try {
     const [roles, membersByRole] = await Promise.all([fetchRoles(), fetchMembersByRole()]);
     const embeds = await buildEmbeds(roles, membersByRole);
-    const dos = await syncMessage('dos', embeds);
+    const dos = await syncMessage('dos', embeds, BANNER ? [BANNER] : []);
     console.log(`[${stamp()}] Department of State: ${dos.action} (id ${dos.messageId})`);
-    try {
-      const credit = await syncCredit();
-      console.log(`[${stamp()}] Credit: ${credit.action} (id ${credit.messageId})`);
-    } catch (err) {
-      console.error(`[${stamp()}] Credit error: ${err.message}`);
-    }
     return true;
   } catch (err) {
     console.error(`[${stamp()}] Error: ${err.message}`);
