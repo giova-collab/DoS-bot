@@ -1,0 +1,35 @@
+name: DoS Applications
+
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dos-application-webhook
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: department-of-state-application
+    steps:
+      - name: Scarica il codice
+        uses: actions/checkout@v4
+
+      - name: Installa Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Aggiorna il messaggio Discord
+        run: node index.js
+        env:
+          WEBHOOK_URL: ${{ secrets.APPLICATION_WEBHOOK_URL }}
+          MESSAGE_ID: ${{ vars.APPLICATION_MESSAGE_ID }}

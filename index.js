@@ -44,7 +44,6 @@ const WEBHOOK = parseWebhook(WEBHOOK_URL);
 
 const VACANT = '[ VACANT ]';
 const CREDIT_TEXT = 'Made by giovaAklones';
-const APPLICATION_URL = 'https://usmf-dos.usmf.workers.dev/';
 const EMBED_COLOR = 0x1b3f73;
 const CREDIT_COLOR = 0xc9a227;
 const PROFILE_URL = (userId) => `https://www.roblox.com/users/${userId}/profile`;
@@ -211,8 +210,6 @@ async function buildEmbeds(roles, membersByRole) {
         '> *"Veritatem cognoscere."*',
         '> ',
         "> The Army's diplomatic arm. DoS handles foreign affairs and alliances, coordinates allied events and protects the Army's public image.",
-        '',
-        `**To join the Department of State, fill out the application:** [Apply here](${APPLICATION_URL})`,
       ].join('\n'),
     ),
     color: EMBED_COLOR,
@@ -271,7 +268,7 @@ function loadState() {
     state = {};
   }
   if (!state.messages || typeof state.messages !== 'object') state.messages = {};
-  if (ENV_MESSAGE_ID && state.messages.dos?.messageId !== ENV_MESSAGE_ID) {
+  if (!state.messages.dos?.messageId && ENV_MESSAGE_ID) {
     state.messages.dos = { messageId: ENV_MESSAGE_ID, hash: '' };
   }
   return state;
